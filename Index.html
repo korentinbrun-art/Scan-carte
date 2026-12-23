@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scan cartes</title>
+<style>
+body{font-family:sans-serif;max-width:480px;margin:auto;padding:16px}
+button,textarea,input{width:100%;font-size:18px;margin:6px 0;padding:10px}
+img{width:48%}
+</style></head><body>
+<h2>Scan de carte</h2>
+<p>1. Recto</p><input type="file" id="f1" accept="image/*" capture="environment">
+<p>2. Verso</p><input type="file" id="f2" accept="image/*" capture="environment">
+<div><img id="p1"><img id="p2"></div>
+<button id="go">Générer l'annonce</button>
+<p id="st"></p>
+<input id="titre" placeholder="Titre">
+<textarea id="desc" rows="8" placeholder="Description"></textarea>
+<button onclick="navigator.clipboard.writeText(titre.value)">Copier le titre</button>
+<button onclick="navigator.clipboard.writeText(desc.value)">Copier la description</button>
+<button id="cle">Changer la clé API</button>
+<script>
+const MODEL='gemini-2.5-flash-lite';
+const $=id=>document.getElementById(id);
+function getKey(){let k=localStorage.getItem('gkey');if(!k){k=prompt('Colle ta clé API Gemini');if(k)localStorage.setItem('gkey',k.trim());}return k;}
+$('cle').onclick=()=>{localStorage.removeItem('gkey');getKey();};
+function small(file,img){return new Promise(res=>{const i=new Image();i.onload=()=>{const s=Math.min(1,1024/Math.max(i.width,i.height));const c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;c.getContext('2d').drawImage(i,0,0,c.width,c.height);const u=c.toDataURL('image/jpeg',0.8);img.src=u;res(u.split(',')[1]);};i.src=URL.createObjectURL(file);});}
+$('go').onclick=async()=>{
+ const a=$('f1').files[0],b=$('f2').files[0];
+ if(!a||!b){$('st').textContent='Il faut les deux photos.';return;}
+ const key=getKey();if(!key)return;
+ $('st').textContent='Analyse en cours...';
+ const d1=await small(a,$('p1')),d2=await small(b,$('p2'));
+ const prompt='Ce sont le recto et le verso d une carte de collection (Pokémon, basketball ou football). Identifie le joueur ou le Pokémon, l édition, l année, le numéro si visible, et estime l état d après les photos. Réponds uniquement en JSON avec deux champs: titre (court, adapté à Vinted et Leboncoin) et description (en français, claire, honnête sur l état).';
+ const body={contents:[{parts:[{text:prompt},{inline_data:{mime_type:'image/jpeg',data:d1}},{inline_data:{mime_type:'image/jpeg',data:d2}}]}],generationConfig:{responseMimeType:'application/json'}};
+ try{
+  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+MODEL+':generateContent?key='+key,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j=await r.json();
+  if(j.error){$('st').textContent='Erreur: '+j.error.message;return;}
+  const o=JSON.parse(j.candidates[0].content.parts[0].text);
+  $('titre').value=o.titre;$('desc').value=o.description;$('st').textContent='Terminé.';
+ }catch(e){$('st').textContent='Erreur: '+e.message;}
+};
+</script></body></html>
