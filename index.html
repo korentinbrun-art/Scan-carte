@@ -19,7 +19,7 @@ img{width:48%}
 <button onclick="navigator.clipboard.writeText(desc.value)">Copier la description</button>
 <button id="cle">Changer la clé API</button>
 <script>
-const MODEL='gemini-2.5-flash-lite';
+const MODEL='gemini-3.5-flash-lite';
 const $=id=>document.getElementById(id);
 function getKey(){let k=localStorage.getItem('gkey');if(!k){k=prompt('Colle ta clé API Gemini');if(k)localStorage.setItem('gkey',k.trim());}return k;}
 $('cle').onclick=()=>{localStorage.removeItem('gkey');getKey();};
