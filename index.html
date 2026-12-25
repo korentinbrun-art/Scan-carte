@@ -2,91 +2,84 @@
 <html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Mon classeur</title>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
 <style>
-:root{--nuit:#14213d;--or:#f2b705;--blanc:#f7f8fc}
 *{box-sizing:border-box}
-body{margin:0;background:var(--nuit);color:var(--blanc);font:17px Barlow,sans-serif;padding:calc(16px + env(safe-area-inset-top)) 16px 30px}
+body{margin:0;background:#14213d;color:#f7f8fc;font:17px -apple-system,sans-serif;padding:calc(16px + env(safe-area-inset-top)) 16px 30px}
 main{max-width:440px;margin:auto}
-h1{font:700 40px 'Barlow Condensed',sans-serif;color:var(--or);margin:0}
-.holo{padding:6px;border-radius:18px;background:linear-gradient(135deg,#f2b705,#ff6fb5,#59d8ff,#b6ff8a,#f2b705)}
-.photos{display:flex;gap:10px;background:var(--nuit);padding:10px;border-radius:13px}
-.photos div{flex:1;aspect-ratio:5/7;border:2px dashed #7f8bb5;border-radius:10px;display:flex;align-items:center;justify-content:center;overflow:hidden}
-img{width:100%;height:100%;object-fit:cover}
-button,.btn{display:block;width:100%;font:600 18px Barlow,sans-serif;padding:14px;margin:10px 0;border:0;border-radius:12px;background:var(--or);color:var(--nuit);text-align:center}
-.second{background:none;color:var(--blanc);border:1px solid #7f8bb5}
-#viseur{position:fixed;inset:0;z-index:5;background:#000;display:flex;flex-direction:column;padding:calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom))}
-#viseur video{flex:1;min-height:0;width:100%;object-fit:contain}
-#info{text-align:center;margin:6px 0;color:#fff}
-#fiche{background:var(--blanc);color:var(--nuit);border-radius:16px;padding:14px}
-input[type=text],textarea{width:100%;font:17px Barlow,sans-serif;padding:10px}
+h1,h2{color:#f2b705}
+button,.btn{display:block;width:100%;font:600 17px sans-serif;padding:13px;margin:8px 0;border:0;border-radius:12px;background:#f2b705;color:#14213d;text-align:center;text-decoration:none}
+.second{background:none;color:#f7f8fc;border:1px solid #7f8bb5}
+.photos{display:flex;gap:10px;padding:8px;border:5px solid #59d8ff;border-image:linear-gradient(135deg,#f2b705,#ff6fb5,#59d8ff,#b6ff8a) 1}
+.photos img{width:48%;border-radius:8px}
+#viseur{position:fixed;inset:0;z-index:5;background:#000;display:flex;flex-direction:column;padding:calc(10px + env(safe-area-inset-top)) 12px 16px}
+video{flex:1;min-height:0;width:100%;object-fit:contain}
+article,#fiche{background:#f7f8fc;color:#14213d;border-radius:14px;padding:12px;margin:12px 0}
+article .second{color:#14213d}
+input[type=text],textarea{width:100%;font:17px sans-serif;padding:9px;margin:4px 0}
 [hidden]{display:none!important}
 </style></head><body><main>
 <h1>Mon classeur</h1>
-<p id="st">Photographie le recto puis le verso.</p>
+<p id="st">Photographie le recto, puis le verso si tu veux.</p>
 <div id="viseur" hidden><video id="v" autoplay playsinline muted></video>
-<p id="info"></p>
-<button id="shot">Photographier le recto</button>
-<button id="stop" class="second">Annuler</button></div>
-<div class="holo"><div class="photos"><div id="s0">Recto</div><div id="s1">Verso</div></div></div>
+<button id="shot"></button><button id="fin" class="second">Terminer</button></div>
+<div class="photos" id="apercu"></div>
 <button id="cam">Ouvrir l'appareil photo</button>
-<label class="btn second">Importer 2 photos<input id="files" type="file" accept="image/*" multiple hidden></label>
-<button id="go">Créer l'annonce</button>
-<section id="fiche" hidden>
-Titre<input type="text" id="titre">
-<button id="c1">Copier le titre</button>
-Description<textarea id="desc" rows="10"></textarea>
-<button id="c2">Copier la description</button>
-</section>
-<button id="neuf" class="second">Carte suivante</button>
+<label class="btn second">Importer 1 ou 2 photos<input id="files" type="file" accept="image/*" multiple hidden></label>
+<button id="go">Créer l'annonce et enregistrer</button>
 <button id="cle" class="second">Changer la clé API</button>
+<h2>Ma bibliothèque</h2>
+<div id="biblio"></div>
 </main>
 <script>
 const MODEL='gemini-3.5-flash-lite';
 const $=id=>document.getElementById(id);
-let photos=[],flux=null;
 const dire=t=>$('st').textContent=t;
-function reduire(src,w,h){const s=Math.min(1,1600/Math.max(w,h));const c=document.createElement('canvas');c.width=w*s;c.height=h*s;c.getContext('2d').drawImage(src,0,0,c.width,c.height);return c.toDataURL('image/jpeg',0.85);}
-function afficher(){
- [0,1].forEach(i=>{const z=$('s'+i);z.textContent=photos[i]?'':(i?'Verso':'Recto');if(photos[i]){const im=new Image();im.src=photos[i];z.appendChild(im);}});
- $('shot').textContent=photos.length?'Photographier le verso':'Photographier le recto';
- $('info').textContent=photos.length?'Retourne la carte.':'Montre le recto.';
-}
-function fermer(){if(flux)flux.getTracks().forEach(t=>t.stop());flux=null;$('viseur').hidden=true;}
-$('cam').onclick=async()=>{
- try{
-  flux=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1440}}});
-  photos=[];afficher();$('v').srcObject=flux;$('viseur').hidden=false;
- }catch(e){dire('Autorise la caméra, ou importe 2 photos.');}
-};
-$('stop').onclick=fermer;
-$('shot').onclick=()=>{
- const v=$('v');if(!v.videoWidth)return;
- photos.push(reduire(v,v.videoWidth,v.videoHeight));afficher();
- if(photos.length>=2){fermer();dire('Les deux faces sont prises.');}
-};
+let photos=[],flux=null,db;
+const el=(tag,props={},...enfants)=>{const e=Object.assign(document.createElement(tag),props);e.append(...enfants);return e;};
+function reduire(s,w,h){const k=Math.min(1,1400/Math.max(w,h)),c=el('canvas',{width:w*k,height:h*k});c.getContext('2d').drawImage(s,0,0,c.width,c.height);return c.toDataURL('image/jpeg',0.82);}
+function afficher(){$('apercu').replaceChildren(...photos.map(src=>el('img',{src})));$('shot').textContent=photos.length?'Photographier le verso':'Photographier le recto';}
+function fermer(){if(flux)flux.getTracks().forEach(t=>t.stop());$('viseur').hidden=true;}
+$('cam').onclick=async()=>{try{flux=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920}}});photos=[];afficher();$('v').srcObject=flux;$('viseur').hidden=false;}catch(e){dire('Autorise la caméra, ou importe tes photos.');}};
+$('shot').onclick=()=>{const v=$('v');if(!v.videoWidth)return;photos.push(reduire(v,v.videoWidth,v.videoHeight));afficher();if(photos.length>1)fermer();};
+$('fin').onclick=fermer;
 const charger=f=>new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(reduire(i,i.width,i.height));i.onerror=ko;i.src=URL.createObjectURL(f);});
-$('files').onchange=async e=>{
- const f=[...e.target.files];e.target.value='';
- if(f.length!==2){dire('Choisis 2 photos : recto puis verso.');return;}
- photos=[await charger(f[0]),await charger(f[1])];afficher();dire('Photos ajoutées.');
-};
+$('files').onchange=async e=>{const f=[...e.target.files].slice(0,2);e.target.value='';photos=[];for(const x of f)photos.push(await charger(x));afficher();};
 function cle(){let k=localStorage.getItem('gkey');if(!k){k=prompt('Colle ta clé API Gemini');if(k)localStorage.setItem('gkey',k.trim());}return k&&k.trim();}
 $('cle').onclick=()=>{localStorage.removeItem('gkey');cle();};
+const base=mode=>db.transaction('cartes',mode).objectStore('cartes');
+const garder=c=>new Promise((ok,ko)=>{const r=base('readwrite').put(c);r.onsuccess=ok;r.onerror=ko;});
+function lister(){base('readonly').getAll().onsuccess=e=>$('biblio').replaceChildren(...e.target.result.reverse().map(fiche));}
+function fiche(c){
+ const q=encodeURIComponent(c.recherche||c.titre);
+ const titre=el('input',{type:'text',value:c.titre}),desc=el('textarea',{rows:7,value:c.description}),prix=el('input',{type:'text',value:c.prix||'',placeholder:'Prix estimé en €'});
+ const vieux=!c.maj||Date.now()-c.maj>86400000;
+ const etat=el('p',{textContent:vieux?'⚠️ Prix à vérifier':'Prix vérifié le '+new Date(c.maj).toLocaleDateString('fr-FR')});
+ titre.onchange=()=>{c.titre=titre.value;garder(c);};
+ desc.onchange=()=>{c.description=desc.value;garder(c);};
+ prix.onchange=async()=>{c.prix=prix.value;c.maj=Date.now();await garder(c);lister();};
+ const copier=(nom,champ)=>{const b=el('button',{textContent:'Copier '+nom});b.onclick=()=>navigator.clipboard.writeText(champ.value).then(()=>b.textContent='Copié');return b;};
+ const lien=(texte,href)=>el('a',{className:'btn second',textContent:texte,href,target:'_blank'});
+ const liens=[lien('Ventes réussies eBay','https://www.ebay.fr/sch/i.html?_nkw='+q+'&LH_Sold=1&LH_Complete=1')];
+ if(c.tcg)liens.push(lien('Voir sur Cardmarket','https://www.cardmarket.com/fr/Pokemon/Products/Search?searchString='+encodeURIComponent(c.nom||c.titre)));
+ const suppr=el('button',{className:'second',textContent:'Supprimer'});
+ suppr.onclick=()=>{if(confirm('Supprimer cette carte ?'))base('readwrite').delete(c.id).onsuccess=lister;};
+ return el('article',{},el('div',{className:'photos'},...c.photos.map(src=>el('img',{src}))),etat,prix,...liens,titre,copier('le titre',titre),desc,copier('la description',desc),suppr);
+}
 $('go').onclick=async()=>{
- if(photos.length<2){dire('Il faut les deux photos.');return;}
- const key=cle();if(!key)return;dire('Analyse en cours…');
- const texte="Tu es un vendeur expert de cartes de sport et Pokémon sur eBay. Voici le recto puis le verso. Réponds en JSON avec deux champs texte : titre et description, en français. Titre (80 caractères max) : année, marque et collection, nom du joueur ou Pokémon, numéro de carte, parallèle ou rareté, RC, autographe, patch, tirage, équipe, seulement si présents. Description : une information par ligne (joueur ou Pokémon, équipe, année, collection, numéro, rareté ou parallèle, tirage, langue). Aucune phrase commerciale, rien sur la sleeve ou la protection, aucun commentaire sur l'aspect. N'invente rien : omets ce qui n'est pas lisible.";
+ if(!photos.length){dire('Ajoute au moins le recto.');return;}
+ const key=cle();if(!key)return;$('go').disabled=true;dire('Analyse en cours…');
+ const texte="Tu es un vendeur expert de cartes sur eBay. Voici le recto, et le verso s'il est fourni. Réponds en JSON : titre (80 caractères max : année, collection, joueur ou Pokémon, numéro, parallèle ou rareté, RC, auto, patch, tirage), description (une information factuelle par ligne, en français, rien sur la protection ni l'aspect), recherche (mots clés courts pour trouver cette carte sur eBay), nom (nom du joueur ou Pokémon seul), tcg (true si carte Pokémon). N'invente rien : omets ce qui n'est pas lisible.";
  const parts=[{text:texte},...photos.map(p=>({inline_data:{mime_type:'image/jpeg',data:p.split(',')[1]}}))];
  try{
   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+MODEL+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts}],generationConfig:{responseMimeType:'application/json'}})});
   const j=await r.json();if(j.error)throw new Error(j.error.message);
   const o=JSON.parse(j.candidates[0].content.parts[0].text);
-  $('titre').value=o.titre;$('desc').value=o.description;$('fiche').hidden=false;dire('Annonce prête, relis-la.');
+  await garder({...o,photos,id:Date.now()});
+  photos=[];afficher();lister();dire('Carte enregistrée dans ta bibliothèque.');
  }catch(e){dire('Erreur : '+e.message);}
+ $('go').disabled=false;
 };
-function copier(b,id){navigator.clipboard.writeText($(id).value).then(()=>{const t=b.textContent;b.textContent='Copié';setTimeout(()=>b.textContent=t,1500);});}
-$('c1').onclick=e=>copier(e.target,'titre');
-$('c2').onclick=e=>copier(e.target,'desc');
-$('neuf').onclick=()=>{fermer();photos=[];afficher();$('fiche').hidden=true;dire('Carte suivante.');};
+const ouverture=indexedDB.open('classeur',1);
+ouverture.onupgradeneeded=()=>ouverture.result.createObjectStore('cartes',{keyPath:'id'});
+ouverture.onsuccess=()=>{db=ouverture.result;lister();};
 </script></body></html>
