@@ -1,43 +1,75 @@
 <!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Scan cartes</title>
+<title>Mon classeur</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
 <style>
-body{font-family:sans-serif;max-width:480px;margin:auto;padding:16px}
-button,textarea,input{width:100%;font-size:18px;margin:6px 0;padding:10px}
-img{width:48%}
-</style></head><body>
-<h2>Scan de carte</h2>
-<p>1. Recto</p><input type="file" id="f1" accept="image/*" capture="environment">
-<p>2. Verso</p><input type="file" id="f2" accept="image/*" capture="environment">
-<div><img id="p1"><img id="p2"></div>
-<button id="go">Générer l'annonce</button>
-<p id="st"></p>
-<input id="titre" placeholder="Titre">
-<textarea id="desc" rows="8" placeholder="Description"></textarea>
-<button onclick="navigator.clipboard.writeText(titre.value)">Copier le titre</button>
-<button onclick="navigator.clipboard.writeText(desc.value)">Copier la description</button>
-<button id="cle">Changer la clé API</button>
+:root{--nuit:#14213d;--or:#f2b705;--blanc:#f7f8fc}
+*{box-sizing:border-box}
+body{margin:0;background:var(--nuit);color:var(--blanc);font:17px Barlow,sans-serif;padding:16px}
+main{max-width:440px;margin:auto}
+h1{font:700 40px 'Barlow Condensed',sans-serif;color:var(--or);margin:0}
+.holo{padding:6px;border-radius:18px;background:linear-gradient(135deg,#f2b705,#ff6fb5,#59d8ff,#b6ff8a,#f2b705)}
+.photos{display:flex;gap:10px;background:var(--nuit);padding:10px;border-radius:13px}
+.photos div{flex:1;aspect-ratio:5/7;border:2px dashed #7f8bb5;border-radius:10px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+img{width:100%;height:100%;object-fit:cover}
+video{width:100%;border-radius:13px;display:block}
+button,.btn{display:block;width:100%;font:600 18px Barlow,sans-serif;padding:14px;margin:10px 0;border:0;border-radius:12px;background:var(--or);color:var(--nuit);text-align:center}
+.second{background:none;color:var(--blanc);border:1px solid #7f8bb5}
+#fiche{background:var(--blanc);color:var(--nuit);border-radius:16px;padding:14px}
+input[type=text],textarea{width:100%;font:17px Barlow,sans-serif;padding:10px}
+[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Mon classeur</h1>
+<p id="st">Photographie le recto puis le verso.</p>
+<div id="viseur" class="holo" hidden><video id="v" autoplay playsinline muted></video></div>
+<div class="holo"><div class="photos"><div id="s0">Recto</div><div id="s1">Verso</div></div></div>
+<button id="cam">Ouvrir l'appareil photo</button>
+<button id="shot" hidden>Prendre la photo</button>
+<label class="btn second">Importer 2 photos<input id="files" type="file" accept="image/*" multiple hidden></label>
+<button id="go">Créer l'annonce</button>
+<section id="fiche" hidden>
+Titre<input type="text" id="titre">
+<button id="c1">Copier le titre</button>
+Description<textarea id="desc" rows="9"></textarea>
+<button id="c2">Copier la description</button>
+</section>
+<button id="neuf" class="second">Carte suivante</button>
+<button id="cle" class="second">Changer la clé API</button>
+</main>
 <script>
 const MODEL='gemini-3.5-flash-lite';
 const $=id=>document.getElementById(id);
-function getKey(){let k=localStorage.getItem('gkey');if(!k){k=prompt('Colle ta clé API Gemini');if(k)localStorage.setItem('gkey',k.trim());}return k;}
-$('cle').onclick=()=>{localStorage.removeItem('gkey');getKey();};
-function small(file,img){return new Promise(res=>{const i=new Image();i.onload=()=>{const s=Math.min(1,1024/Math.max(i.width,i.height));const c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;c.getContext('2d').drawImage(i,0,0,c.width,c.height);const u=c.toDataURL('image/jpeg',0.8);img.src=u;res(u.split(',')[1]);};i.src=URL.createObjectURL(file);});}
-$('go').onclick=async()=>{
- const a=$('f1').files[0],b=$('f2').files[0];
- if(!a||!b){$('st').textContent='Il faut les deux photos.';return;}
- const key=getKey();if(!key)return;
- $('st').textContent='Analyse en cours...';
- const d1=await small(a,$('p1')),d2=await small(b,$('p2'));
- const prompt='Ce sont le recto et le verso d une carte de collection (Pokémon, basketball ou football). Identifie le joueur ou le Pokémon, l édition, l année, le numéro si visible, et estime l état d après les photos. Réponds uniquement en JSON avec deux champs: titre (court, adapté à Vinted et Leboncoin) et description (en français, claire, honnête sur l état).';
- const body={contents:[{parts:[{text:prompt},{inline_data:{mime_type:'image/jpeg',data:d1}},{inline_data:{mime_type:'image/jpeg',data:d2}}]}],generationConfig:{responseMimeType:'application/json'}};
- try{
-  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+MODEL+':generateContent?key='+key,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const j=await r.json();
-  if(j.error){$('st').textContent='Erreur: '+j.error.message;return;}
-  const o=JSON.parse(j.candidates[0].content.parts[0].text);
-  $('titre').value=o.titre;$('desc').value=o.description;$('st').textContent='Terminé.';
- }catch(e){$('st').textContent='Erreur: '+e.message;}
+let photos=[],flux=null;
+const dire=t=>$('st').textContent=t;
+function reduire(src,w,h){const s=Math.min(1,1280/Math.max(w,h));const c=document.createElement('canvas');c.width=w*s;c.height=h*s;c.getContext('2d').drawImage(src,0,0,c.width,c.height);return c.toDataURL('image/jpeg',0.85);}
+function afficher(){[0,1].forEach(i=>{const z=$('s'+i);z.textContent=photos[i]?'':(i?'Verso':'Recto');if(photos[i]){const im=new Image();im.src=photos[i];z.appendChild(im);}});}
+function fermer(){if(flux)flux.getTracks().forEach(t=>t.stop());flux=null;$('viseur').hidden=$('shot').hidden=true;$('cam').hidden=false;}
+$('cam').onclick=async()=>{
+ try{flux=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920}}});
+ photos=[];afficher();$('v').srcObject=flux;$('viseur').hidden=$('shot').hidden=false;$('cam').hidden=true;dire('Montre le recto.');}
+ catch(e){dire('Autorise la caméra, ou importe 2 photos.');}
 };
+$('shot').onclick=()=>{const v=$('v');if(!v.videoWidth)return;photos.push(reduire(v,v.videoWidth,v.videoHeight));afficher();
+ if(photos.length<2)dire('Retourne la carte.');else{fermer();dire('Les deux faces sont prises.');}};
+const charger=f=>new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(reduire(i,i.width,i.height));i.onerror=ko;i.src=URL.createObjectURL(f);});
+$('files').onchange=async e=>{const f=[...e.target.files];e.target.value='';
+ if(f.length!==2){dire('Choisis 2 photos : recto puis verso.');return;}
+ fermer();photos=[await charger(f[0]),await charger(f[1])];afficher();dire('Photos ajoutées.');};
+function cle(){let k=localStorage.getItem('gkey');if(!k){k=prompt('Colle ta clé API Gemini');if(k)localStorage.setItem('gkey',k.trim());}return k&&k.trim();}
+$('cle').onclick=()=>{localStorage.removeItem('gkey');cle();};
+$('go').onclick=async()=>{
+ if(photos.length<2){dire('Il faut les deux photos.');return;}
+ const key=cle();if(!key)return;dire('Analyse en cours…');
+ const texte="Recto puis verso d'une carte de collection (Pokémon, basket ou foot). Identifie le joueur ou Pokémon, la collection, l'année et le numéro s'ils sont lisibles, sans rien inventer. Décris l'état avec prudence. Réponds en JSON avec deux champs : titre et description, en français, pour Vinted et Leboncoin.";
+ const parts=[{text:texte},...photos.map(p=>({inline_data:{mime_type:'image/jpeg',data:p.split(',')[1]}}))];
+ try{const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+MODEL+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts}],generationConfig:{responseMimeType:'application/json'}})});
+ const j=await r.json();if(j.error)throw new Error(j.error.message);
+ const o=JSON.parse(j.candidates[0].content.parts[0].text);
+ $('titre').value=o.titre;$('desc').value=o.description;$('fiche').hidden=false;dire('Annonce prête, relis-la.');}
+ catch(e){dire('Erreur : '+e.message);}
+};
+$('c1').onclick=()=>navigator.clipboard.writeText($('titre').value);
+$('c2').onclick=()=>navigator.clipboard.writeText($('desc').value);
+$('neuf').onclick=()=>{fermer();photos=[];afficher();$('fiche').hidden=true;dire('Carte suivante.');};
 </script></body></html>
